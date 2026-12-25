@@ -1428,6 +1428,7 @@ function initAppOnce() {
   safeInit('initSettingsView', initSettingsView);
   safeInit('initRacketTab', initRacketTab);
   safeInit('initThoughtTab', initThoughtTab);
+  safeInit('initPeriodEventCopyButton', () => initPeriodEventCopyButton());
   safeInit('initAdviceFeature', initAdviceFeature);
   safeInit('initVoiceTab', initVoiceTab);
 
@@ -2696,7 +2697,9 @@ async function getThoughtsInPeriod(dFrom, dTo) {
 
 /** 対象日数・出来事数・平均スコア・本文を、期間に合わせて更新する */
 async function updatePeriodReferenceUI() {
+  periodEventCopyCache = null; // 前の期間のコピー内容を消す
   updateAdvicePeriodReference();
+
 
   const token = ++periodRefToken;
   const dFrom = document.getElementById('period-date-from').value;
@@ -2715,6 +2718,21 @@ async function updatePeriodReferenceUI() {
   try {
     const matched = await getThoughtsInPeriod(dFrom, dTo);
     if (token !== periodRefToken) return;
+
+    // 読み込み中に期間が変わっていなければ、コピー用の文章を準備する
+    if (
+      document.getElementById('period-date-from').value !== dFrom ||
+      document.getElementById('period-date-to').value !== dTo
+    ) {
+      return;
+    }
+
+    periodEventCopyCache = {
+      from: dFrom,
+      to: dTo,
+      text: buildPeriodEventCopyText(matched)
+    };
+
 
     const epCount = matched.reduce(
       (sum, r) => sum + getThoughtEpisodes(r).filter(hasEpisodeContent).length, 0);
@@ -4078,6 +4096,97 @@ function initEditPolishCopyButton() {
       showError('コピーできませんでした。本文を長押ししてコピーしてください', err);
     } finally {
       button.disabled = false;
+    }
+  });
+}
+/* ---------------------------------------------------------
+ * 期間分析：出来事だけをまとめてコピー
+ * --------------------------------------------------------- */
+
+/* 読み込み済みの期間と、コピー用の文章を一時的に保持する */
+let periodEventCopyCache = null;
+
+/** 日付と出来事本文だけを、コピー用の文章にまとめる */
+function buildPeriodEventCopyText(rows) {
+  return rows.map((row) => {
+    const events = getThoughtEpisodes(row)
+      .map((episode, index) => {
+        const text = String(episode.event || '');
+
+        // 本文が空白だけの場合はコピーしない
+        if (!text.trim()) return '';
+
+        return `【出来事${index + 1}】\n${text}`;
+      })
+      .filter(Boolean);
+
+    if (events.length === 0) return '';
+
+    return `${formatDateJp(row.date)}\n${events.join('\n\n')}`;
+  })
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** 「この期間の思考記録を読む」の中にコピーボタンを追加する */
+function initPeriodEventCopyButton() {
+  if (document.getElementById('btn-copy-period-events')) return;
+
+  const recordsEl = document.getElementById('period-reference-records');
+  const fromEl = document.getElementById('period-date-from');
+  const toEl = document.getElementById('period-date-to');
+
+  if (!recordsEl || !fromEl || !toEl) {
+    console.error('出来事コピー：期間分析の入力欄または表示欄が見つかりません');
+    return;
+  }
+
+  const button = document.createElement('button');
+  button.type = 'button'; // 期間分析の保存は行わない
+  button.id = 'btn-copy-period-events';
+  button.className = 'btn btn-secondary btn-block';
+  button.textContent = '📋 この期間の出来事をコピー';
+
+  // 思考記録の表示欄より上に置く
+  recordsEl.insertAdjacentElement('beforebegin', button);
+
+  // 日付の入力中は、前の期間のコピー内容を使わない
+  [fromEl, toEl].forEach((el) => {
+    el.addEventListener('input', () => {
+      periodEventCopyCache = null;
+    });
+  });
+
+  button.addEventListener('click', async () => {
+    const from = fromEl.value;
+    const to = toEl.value;
+
+    if (!from || !to || from > to) {
+      showToast('正しい対象期間を指定してください');
+      return;
+    }
+
+    // 期間の読み込みが終わるまでは、古い内容をコピーしない
+    if (
+      !periodEventCopyCache ||
+      periodEventCopyCache.from !== from ||
+      periodEventCopyCache.to !== to
+    ) {
+      showToast('記録を読み込み中か、取得できていません。期間を確認してください');
+      return;
+    }
+
+    if (!periodEventCopyCache.text) {
+      showToast('この期間にコピーできる出来事はありません');
+      return;
+    }
+
+    try {
+      // 既存の整文用コピーと同じ処理を使用する
+      await copyTextToClipboard(periodEventCopyCache.text);
+      showToast('この期間の出来事をコピーしました 📋');
+    } catch (err) {
+      showError('コピーできませんでした', err);
     }
   });
 }
