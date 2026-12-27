@@ -204,9 +204,9 @@
     status.textContent = message;
   }
 
-  /**
-   * ブラウザが生成した文字色を、保存用の名前に変換する。
-   * テスト対象の赤・青以外は、標準色として扱う。
+   /**
+   * 入力中に付いた色と、読み戻したときの色の目印を読み取る。
+   * このテストでは、赤・青・標準色だけを扱う。
    */
   function colorName(element) {
     const value = (
@@ -215,24 +215,40 @@
       ''
     ).replace(/\s/g, '').toLowerCase();
 
-    if ([
-      '#b42318',
-      '#ff9b94',
-      'rgb(180,35,24)',
-      'rgb(255,155,148)'
-    ].includes(value)) {
-      return 'red';
+    // 新たに直接指定された色があれば、先に判定する
+    if (value && value !== 'inherit') {
+      if ([
+        'red',
+        '#b42318',
+        '#ff9b94',
+        'rgb(180,35,24)',
+        'rgb(255,155,148)'
+      ].includes(value)) {
+        return 'red';
+      }
+
+      if ([
+        'blue',
+        '#175cd3',
+        '#8ab8ff',
+        'rgb(23,92,211)',
+        'rgb(138,184,255)'
+      ].includes(value)) {
+        return 'blue';
+      }
+
+      // テスト用の赤・青以外の直接指定は、標準色として扱う
+      return 'normal';
     }
 
-    if ([
-      '#175cd3',
-      '#8ab8ff',
-      'rgb(23,92,211)',
-      'rgb(138,184,255)'
-    ].includes(value)) {
-      return 'blue';
+    // 読み戻した文字に付いている色の目印も保存する
+    const savedColor = element.dataset.testColor;
+
+    if (['red', 'blue', 'normal'].includes(savedColor)) {
+      return savedColor;
     }
 
+    // 自分に色指定がない場合は、親の色を引き継ぐ
     return '';
   }
 
@@ -282,8 +298,9 @@
       data.type === 'block' ? 'div' : 'span'
     );
 
-    if (data.color === 'red' || data.color === 'blue') {
-      element.dataset.testColor = data.color;
+        
+    if (['red', 'blue', 'normal'].includes(data.color)) {
+　　　　element.dataset.testColor = data.color;
     }
 
     const children = Array.isArray(data.children) ? data.children : [];
@@ -356,6 +373,7 @@
   style.textContent = `
     #editor [data-test-color="red"] { color: #b42318; }
     #editor [data-test-color="blue"] { color: #175cd3; }
+    #editor [data-test-color="normal"] { color: CanvasText; }
 
     @media (prefers-color-scheme: dark) {
       #editor [data-test-color="red"] { color: #ff9b94; }
