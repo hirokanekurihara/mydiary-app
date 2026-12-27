@@ -181,5 +181,234 @@
       say('仮保存した内容を開きました。');
     });
   </script>
+
+  <script>
+(() => {
+  'use strict';
+
+  // 本体の「DiaryDB」とは別の、テスト専用の保存場所
+  const TEST_DB_NAME = 'KokoroColorExperiment';
+  const TEST_STORE_NAME = 'snapshots';
+  const TEST_KEY = 'example';
+
+  const editor = document.getElementById('editor');
+  const status = document.getElementById('status');
+  const restoreButton = document.getElementById('restore');
+
+  if (!editor || !status || !restoreButton) {
+    console.error('文字色テスト：必要な画面部品が見つかりません');
+    return;
+  }
+
+  function say(message) {
+    status.textContent = message;
+  }
+
+  /**
+   * ブラウザが生成した文字色を、保存用の名前に変換する。
+   * テスト対象の赤・青以外は、標準色として扱う。
+   */
+  function colorName(element) {
+    const value = (
+      element.style.color ||
+      element.getAttribute('color') ||
+      ''
+    ).replace(/\s/g, '').toLowerCase();
+
+    if ([
+      '#b42318',
+      '#ff9b94',
+      'rgb(180,35,24)',
+      'rgb(255,155,148)'
+    ].includes(value)) {
+      return 'red';
+    }
+
+    if ([
+      '#175cd3',
+      '#8ab8ff',
+      'rgb(23,92,211)',
+      'rgb(138,184,255)'
+    ].includes(value)) {
+      return 'blue';
+    }
+
+    return '';
+  }
+
+  /**
+   * 入力欄を、文字・改行・色だけのデータに変換する。
+   * HTMLの属性やスクリプトは保存しない。
+   */
+  function encodeNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return { type: 'text', value: node.data };
+    }
+
+    if (node.nodeType !== Node.ELEMENT_NODE) return null;
+
+    if (node.tagName === 'BR') {
+      return { type: 'break' };
+    }
+
+    const children = Array.from(node.childNodes)
+      .map(encodeNode)
+      .filter(Boolean);
+
+    const block = node.tagName === 'DIV' || node.tagName === 'P';
+
+    return {
+      type: block ? 'block' : 'inline',
+      color: colorName(node),
+      children
+    };
+  }
+
+  /** 保存したデータから、安全な画面部品だけを作り直す */
+  function decodeNode(data) {
+    if (!data || typeof data !== 'object') {
+      return document.createTextNode('');
+    }
+
+    if (data.type === 'text') {
+      return document.createTextNode(String(data.value || ''));
+    }
+
+    if (data.type === 'break') {
+      return document.createElement('br');
+    }
+
+    const element = document.createElement(
+      data.type === 'block' ? 'div' : 'span'
+    );
+
+    if (data.color === 'red' || data.color === 'blue') {
+      element.dataset.testColor = data.color;
+    }
+
+    const children = Array.isArray(data.children) ? data.children : [];
+    children.forEach((child) => {
+      element.appendChild(decodeNode(child));
+    });
+
+    return element;
+  }
+
+  /** テスト専用DBを開く */
+  function openTestDB() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(TEST_DB_NAME, 1);
+
+      request.onupgradeneeded = () => {
+        const db = request.result;
+
+        if (!db.objectStoreNames.contains(TEST_STORE_NAME)) {
+          db.createObjectStore(TEST_STORE_NAME);
+        }
+      };
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  /** テスト内容を端末に保存する */
+  async function saveTest() {
+    const tree = Array.from(editor.childNodes)
+      .map(encodeNode)
+      .filter(Boolean);
+
+    const db = await openTestDB();
+
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(TEST_STORE_NAME, 'readwrite');
+
+        tx.objectStore(TEST_STORE_NAME).put(tree, TEST_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error || new Error('保存が中断されました'));
+        tx.onerror = () => reject(tx.error || new Error('保存に失敗しました'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  /** テスト内容を端末から読み込む */
+  async function loadTest() {
+    const db = await openTestDB();
+
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(TEST_STORE_NAME, 'readonly');
+        const request = tx.objectStore(TEST_STORE_NAME).get(TEST_KEY);
+
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  // 読み戻した赤・青を、ライト／ダークモードに合わせて表示
+  const style = document.createElement('style');
+  style.textContent = `
+    #editor [data-test-color="red"] { color: #b42318; }
+    #editor [data-test-color="blue"] { color: #175cd3; }
+
+    @media (prefers-color-scheme: dark) {
+      #editor [data-test-color="red"] { color: #ff9b94; }
+      #editor [data-test-color="blue"] { color: #8ab8ff; }
+    }
+  `;
+  document.head.appendChild(style);
+
+  const saveButton = document.createElement('button');
+  saveButton.type = 'button';
+  saveButton.textContent = '💾 端末にテスト保存';
+
+  const loadButton = document.createElement('button');
+  loadButton.type = 'button';
+  loadButton.textContent = '📂 端末からテスト読込';
+
+  restoreButton.after(saveButton, loadButton);
+
+  saveButton.addEventListener('click', async () => {
+    try {
+      await saveTest();
+      say('端末にテスト保存しました。ページを閉じても読み戻せるか確認してください。');
+    } catch (err) {
+      console.error('テスト保存エラー', err);
+      say('テスト保存に失敗しました。');
+    }
+  });
+
+  loadButton.addEventListener('click', async () => {
+    if (!confirm('現在の入力内容を、端末に保存したテスト内容で置き換えますか？')) {
+      return;
+    }
+
+    try {
+      const tree = await loadTest();
+
+      if (!Array.isArray(tree)) {
+        say('端末にテスト保存された内容がありません。');
+        return;
+      }
+
+      editor.replaceChildren(...tree.map(decodeNode));
+
+      // 前回のテスト画面が覚えている選択範囲を、入力操作で更新する
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+
+      say('端末に保存したテスト内容を読み込みました。');
+    } catch (err) {
+      console.error('テスト読込エラー', err);
+      say('テスト内容の読み込みに失敗しました。');
+    }
+  });
+})();
+</script>
 </body>
 </html>
