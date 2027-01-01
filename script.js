@@ -406,11 +406,38 @@ function handlePinComplete() {
 }
 
 function unlockApp() {
+  // 色編集機能が準備できない場合は、
+  // 色付き記録を古い入力欄で上書きしないよう起動を止める。
+  if (
+    window.kokoroEpisodeColorReady !== true ||
+    window.kokoroAdviceColorReady !== true
+  ) {
+    // Face ID画面の途中でも、PIN画面に戻してメッセージを表示する。
+    setPinScreenUI('pin');
+
+    document.getElementById('pin-title').textContent =
+      'アプリを開けません';
+
+    document.getElementById('pin-message').textContent =
+      '文字色機能を読み込めませんでした。通信を確認し、ページを再読み込みしてください。';
+
+    pinState.current = '';
+    pinState.firstPin = null;
+    pinState.mode = 'verify';
+    renderPinDots();
+
+    console.error(
+      '文字色機能の準備を確認できないため、アプリの起動を停止しました'
+    );
+    return;
+  }
+
   document.getElementById('pin-screen').hidden = true;
   document.getElementById('app').hidden = false;
   initAppOnce();
-  switchView('view-write'); // ★追加：ロック解除後は必ず「書く」タブを表示する
+  switchView('view-write');
 }
+
 
 
 function resetPin() {
