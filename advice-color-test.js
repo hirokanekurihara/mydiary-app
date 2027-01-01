@@ -790,4 +790,5 @@
       })
       .join('');
   };
+     window.kokoroAdviceColorReady = true;
 })();
