@@ -8,13 +8,22 @@
  * ・色情報は contentColors に別途保存します。
  */
 (() => {
-  const TEST_HOST = 'kokoro-test-hirokane.github.io';
-  const TEST_PATH = '/kokoro-color-test/';
+   const ALLOWED_LOCATIONS = [
+    {
+      host: 'kokoro-test-hirokane.github.io',
+      path: '/kokoro-color-test/'
+    },
+    {
+      host: 'hirokanekurihara.github.io',
+      path: '/mydiary-app/'
+    }
+  ];
 
-  if (
-    location.hostname !== TEST_HOST ||
-    !location.pathname.startsWith(TEST_PATH)
-  ) {
+  if (!ALLOWED_LOCATIONS.some((allowed) =>
+    location.hostname === allowed.host &&
+    location.pathname.startsWith(allowed.path)
+  )) {
+
     console.error('助言の文字色：テスト用URLではないため停止しました');
     return;
   }
