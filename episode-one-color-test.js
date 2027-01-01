@@ -792,6 +792,9 @@
       }];
     });
 
-    return episodes;
+        return episodes;
   };
+
+  window.kokoroEpisodeColorReady = true;
 })();
+
