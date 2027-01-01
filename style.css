@@ -1812,3 +1812,31 @@ textarea.episode-analysis-input::placeholder {
   -webkit-appearance: none;
   appearance: none;
 }
+
+/* 期間分析：出来事の文字色 */
+.period-colored-event [data-color-kind="red"] {
+  color: #b42318;
+}
+
+.period-colored-event [data-color-kind="blue"] {
+  color: #175cd3;
+}
+
+.period-colored-event [data-color-kind="normal"] {
+  color: var(--color-text, #222);
+}
+
+@media (prefers-color-scheme: dark) {
+  .period-colored-event [data-color-kind="red"] {
+    color: #ff9b94;
+  }
+
+  .period-colored-event [data-color-kind="blue"] {
+    color: #8ab8ff;
+  }
+}
+
+/* 非表示にした、助言の元の入力欄を隠す */
+#advice-items textarea[data-field="content"][hidden] {
+  display: none;
+}
