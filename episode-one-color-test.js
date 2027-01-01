@@ -18,6 +18,8 @@
     }
   ];
 
+  const INDEXES = [1, 2, 3];
+    
   if (!ALLOWED_LOCATIONS.some((allowed) =>
     location.hostname === allowed.host &&
     location.pathname.startsWith(allowed.path)
