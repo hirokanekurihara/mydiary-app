@@ -2701,6 +2701,155 @@ async function getThoughtsInPeriod(dFrom, dTo) {
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
+function buildColoredPeriodEventHtml(episode) {
+  const text = String((episode && episode.event) || '');
+  const colors = episode && episode.eventColors;
+
+  // 色のない記録は、通常の文字として表示
+  if (colors == null || (Array.isArray(colors) && colors.length === 0)) {
+    return escapeHtml(text);
+  }
+
+  const saved = Array.isArray(colors) ? colors[0] : null;
+
+  if (
+    !Array.isArray(colors) ||
+    colors.length !== 1 ||
+    !saved ||
+    saved.format !== 'safe-tree-v1' ||
+    typeof saved.text !== 'string' ||
+    !Array.isArray(saved.nodes) ||
+    saved.text.trim() !== text
+  ) {
+    console.warn('期間分析：色情報を確認できないため標準色で表示します');
+    return escapeHtml(text);
+  }
+
+  try {
+    const characters = [];
+    let nodeCount = 0;
+
+    function walk(node, inheritedColor, depth) {
+      nodeCount++;
+
+      if (nodeCount > 20000 || depth > 100) {
+        throw new Error('色情報の構造が大きすぎます');
+      }
+
+      if (!node || typeof node !== 'object') {
+        throw new Error('色情報の形式が不正です');
+      }
+
+      if (node.type === 'text') {
+        if (typeof node.value !== 'string') {
+          throw new Error('文字データの形式が不正です');
+        }
+
+        for (const character of node.value) {
+          if (character !== '\n' && character !== '\r') {
+            characters.push({
+              character,
+              color: inheritedColor
+            });
+          }
+        }
+
+        return;
+      }
+
+      if (node.type === 'break') return;
+
+      if (
+        !['block', 'inline'].includes(node.type) ||
+        !Array.isArray(node.children)
+      ) {
+        throw new Error('未対応の色情報があります');
+      }
+
+      if (
+        node.color != null &&
+        !['', 'red', 'blue', 'normal'].includes(node.color)
+      ) {
+        throw new Error('未対応の色があります');
+      }
+
+      const color = ['red', 'blue', 'normal'].includes(node.color)
+        ? node.color
+        : inheritedColor;
+
+      node.children.forEach((child) => {
+        walk(child, color, depth + 1);
+      });
+    }
+
+    saved.nodes.forEach((node) => walk(node, 'normal', 0));
+
+    // 本文に保存されている前後の空白処理に合わせる範囲
+    const start = saved.text.length - saved.text.trimStart().length;
+    const end = saved.text.trimEnd().length;
+
+    const runs = [];
+    let position = 0;
+    let offset = 0;
+
+    for (const character of saved.text) {
+      const characterStart = offset;
+      offset += character.length;
+
+      let color = 'normal';
+
+      if (character !== '\n' && character !== '\r') {
+        const found = characters[position];
+
+        if (!found || found.character !== character) {
+          throw new Error('文章と色情報の文字が一致しません');
+        }
+
+        color = found.color;
+        position++;
+      }
+
+      // 保存された本文の前後で除かれた空白は表示しない
+      if (characterStart < start || characterStart >= end) {
+        continue;
+      }
+
+      const last = runs[runs.length - 1];
+
+      if (last && last.color === color) {
+        last.text += character;
+      } else {
+        runs.push({ text: character, color });
+      }
+    }
+
+    if (position !== characters.length) {
+      throw new Error('色情報に余分な文字があります');
+    }
+
+    // 指定した色と文字だけで表示用の要素を作る
+    const holder = document.createElement('div');
+
+    runs.forEach((run) => {
+      if (run.color === 'red' || run.color === 'blue') {
+        const span = document.createElement('span');
+        span.dataset.colorKind = run.color;
+        span.textContent = run.text;
+        holder.appendChild(span);
+      } else {
+        holder.appendChild(document.createTextNode(run.text));
+      }
+    });
+
+    return holder.innerHTML;
+  } catch (err) {
+    console.warn(
+      '期間分析：色付き表示を確認できないため標準色で表示します',
+      err
+    );
+    return escapeHtml(text);
+  }
+}
 /** 対象日数・出来事数・平均スコア・本文を、期間に合わせて更新する */
 async function updatePeriodReferenceUI() {
   periodEventCopyCache = null; // 前の期間のコピー内容を消す
@@ -2761,7 +2910,10 @@ async function updatePeriodReferenceUI() {
           : '';
         return `
         <div class="period-ref-ep-item">
-          ${row('⑨ 出来事', ep.event || '')}
+          ${ep.event
+            ? `<div class="period-ref-card-body period-colored-event"><strong>⑨ 出来事${no}：</strong>${buildColoredPeriodEventHtml(ep)}</div>`
+            : ''}
+
           ${row('⑩ 自分を褒める', ep.praise)}
           ${row('共通点', ep.common, 'period-ref-analysis')}
           ${row('気づき', ep.insight, 'period-ref-analysis')}
