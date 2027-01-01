@@ -2191,6 +2191,12 @@ function getThoughtEpisodes(record) {
         praise: (ep && ep.praise) || ''
       };
       if (ep && ep.sourceKey) item.sourceKey = ep.sourceKey;   // ★移行元の印を引き継ぐ
+            if (
+        ep &&
+        Object.prototype.hasOwnProperty.call(ep, 'eventColors')
+      ) {
+        item.eventColors = ep.eventColors;
+      }
       Object.assign(item, getEpisodeAnalysis(ep));             // ★追加：分析3項目も引き継ぐ
       return item;
 
@@ -3371,13 +3377,25 @@ async function dbBulkAddAdvices(records) {
 function getAdviceItems(record) {
   if (!record) return [];
 
-  if (Array.isArray(record.items)) {
-    return record.items.map((item) => ({
-      title: String((item && item.title) || ''),
-      content: String((item && item.content) || ''),
-      practice: String((item && item.practice) || '')
-    }));
+    if (Array.isArray(record.items)) {
+    return record.items.map((item) => {
+      const result = {
+        title: String((item && item.title) || ''),
+        content: String((item && item.content) || ''),
+        practice: String((item && item.practice) || '')
+      };
+
+      if (
+        item &&
+        Object.prototype.hasOwnProperty.call(item, 'contentColors')
+      ) {
+        result.contentColors = item.contentColors;
+      }
+
+      return result;
+    });
   }
+
 
   return [{
     title: String(record.title || ''),
